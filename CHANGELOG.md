@@ -10,6 +10,8 @@ the version's GitHub Release.
 
 ## [Unreleased]
 
+## [1.6.5] - 2026-12-25
+
 ### Fixed
 
 - "Send the verification code" refused with code 0003 ("Parameter error"): Ecovacs closed
@@ -128,7 +130,8 @@ the version's GitHub Release.
   multi-arch build, GitHub releases and Dependabot, as in gladys-devmel.
 - `SECURITY.md`, `CHANGELOG.md` and `CLAUDE.md`.
 
-[Unreleased]: https://github.com/prohand/gladys-ecovacs/compare/v1.6.4...HEAD
+[Unreleased]: https://github.com/prohand/gladys-ecovacs/compare/v1.6.5...HEAD
+[1.6.5]: https://github.com/prohand/gladys-ecovacs/compare/v1.6.4...v1.6.5
 [1.6.4]: https://github.com/prohand/gladys-ecovacs/compare/v1.6.3...v1.6.4
 [1.6.3]: https://github.com/prohand/gladys-ecovacs/compare/v1.6.2...v1.6.3
 [1.6.2]: https://github.com/prohand/gladys-ecovacs/compare/v1.6.1...v1.6.2

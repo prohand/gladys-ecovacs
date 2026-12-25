@@ -1,6 +1,6 @@
 {
   "name": "gladys-ecovacs",
-  "version": "1.6.4",
+  "version": "1.6.5",
   "private": true,
   "description": "Gladys Assistant external integration for Ecovacs Deebot robot vacuums (Ecovacs cloud).",
   "type": "module",
