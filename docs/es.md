@@ -43,8 +43,8 @@ version»):
 Gladys conserva el mismo identificador de dispositivo para la cuenta, incluso
 tras un reinicio.
 
-La contraseña nunca se envía en claro: solo su huella MD5 llega a Ecovacs, como
-hace la aplicación.
+La contraseña nunca se envía en claro: llega a Ecovacs como huella MD5 o cifrada
+con la clave de Ecovacs, como hace la aplicación.
 
 ## Qué obtiene
 

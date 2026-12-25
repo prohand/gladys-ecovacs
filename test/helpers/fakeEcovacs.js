@@ -102,8 +102,12 @@ export function createFakeEcovacs({
     expiredTokenCalls: 0,
     tokens: 0,
     networkDown: false,
-    // false: user/login answers 1013 until user/verifyDevice gets the code.
+    // false: user/login answers 1013 and user/login2 a risk ticket, until
+    // user/loginByRiskVerify gets the code.
     verified: true,
+    // true: user/login answers 1013 even for a verified device.
+    legacyLoginRefused: false,
+    tickets: 0,
     verifyCode: '123456',
     codesSent: 0,
   };
@@ -123,13 +127,33 @@ export function createFakeEcovacs({
       if (state.loginCode !== '0000') {
         return { code: state.loginCode, msg: 'login failed' };
       }
-      if (!state.verified) {
+      if (!state.verified || state.legacyLoginRefused) {
         return { code: '1013', msg: 'Please update to the latest version to continue' };
       }
       const md5 = url.searchParams.get('password');
       return md5 === md5Of(password)
         ? { code: '0000', data: { uid: 'uid42', accessToken: 'access-token' } }
         : { code: '1005', msg: 'wrong password' };
+    }
+    if (/\/v2\/private\/.*\/user\/login2$/.test(url.pathname)) {
+      if (
+        decrypt(url.searchParams.get('encryptAccount')) !== email ||
+        decrypt(url.searchParams.get('encryptPwd')) !== password
+      ) {
+        return { code: '1010', msg: 'Incorrect account or password' };
+      }
+      if (!state.verified) {
+        state.tickets += 1;
+        const riskTicket = `ticket-${state.tickets}`;
+        return {
+          code: '0000',
+          data: { loginResult: 'HIGH_RISK', loginRiskScene: 'NEW_DEVICE', riskTicket },
+        };
+      }
+      return {
+        code: '0000',
+        data: { loginResult: 'SUCCESS', uid: 'uid42', accessToken: 'access-token' },
+      };
     }
     if (url.pathname.endsWith('/common/getConfig')) {
       return {
@@ -141,8 +165,29 @@ export function createFakeEcovacs({
       if (decrypt(url.searchParams.get('encryptEmail')) !== email) {
         return { code: '1005', msg: 'unknown account' };
       }
+      // The cloud refuses the first version of the verification, except in China.
+      const china = url.hostname.endsWith('.cn');
+      const type = china ? 'EMAIL_VERIFY_DEVICE' : 'EMAIL_LOGIN_RISK_CHECK';
+      if (url.searchParams.get('verifyType') !== type) {
+        return { code: '0003', msg: 'Parameter error. Please try again later.' };
+      }
       state.codesSent += 1;
       return { code: '0000', data: { verifyId: 'verify-1' } };
+    }
+    if (/\/v2\/private\/.*\/user\/loginByRiskVerify$/.test(url.pathname)) {
+      if (
+        decrypt(url.searchParams.get('encryptEmail')) !== email ||
+        url.searchParams.get('riskTicket') !== `ticket-${state.tickets}` ||
+        url.searchParams.get('verifyId') !== 'verify-1' ||
+        url.searchParams.get('verifyCode') !== state.verifyCode
+      ) {
+        return { code: '1012', msg: 'verification code error' };
+      }
+      state.verified = true;
+      return {
+        code: '0000',
+        data: { loginResult: 'SUCCESS', uid: 'uid42', accessToken: 'access-token' },
+      };
     }
     if (url.pathname.endsWith('/user/verifyDevice')) {
       if (

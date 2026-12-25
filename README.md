@@ -40,6 +40,8 @@ and [ecovacs-deebot.js](https://github.com/mrbungle64/ecovacs-deebot.js)
 (ioBroker):
 
 1. signed login on `gl-<country>-api.ecovacs.com` (password sent as MD5);
+   when it answers 1013, `v2 user/login2` (account and password RSA encrypted) and,
+   for a new device, a code sent by email;
 2. one-time auth code on `gl-<country>-openapi.ecovacs.com`;
 3. `loginByItToken` on `portal-ww.ecouser.net` (China: `portal.ecouser.net`);
 4. robot list (`appsvr/app.do`, `GetGlobalDeviceList`);

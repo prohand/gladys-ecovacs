@@ -11,10 +11,16 @@
 //   3. loginByItToken on the ecouser.net portal     -> userId + IoT token
 //
 // Since July 2026 step 1 answers 1013 ("please update to the latest version")
-// for a client id the account never confirmed: the app then mails a one-time
-// code (user/sendEmailVerifyCode) and sends it back (user/verifyDevice), which
-// answers like step 1. Both carry the account encrypted with the RSA public
-// key the cloud publishes (common/getConfig).
+// for a client id the account never confirmed. The app then goes through:
+//
+//   a. v2 user/login2            -> uid + accessToken, or a riskTicket
+//   b. user/sendEmailVerifyCode  -> mails a one-time code, gives a verifyId
+//   c. v2 user/loginByRiskVerify -> uid + accessToken
+//
+// All three carry the account (and the password) encrypted with the RSA public
+// key the cloud publishes (common/getConfig). The first version of that flow
+// (user/verifyDevice, no ticket) is refused with 0003 "Parameter error" since
+// November 2026; it is only kept for China, where login2 is not known to exist.
 //
 // The first two calls are signed: md5 of the app key, every parameter sorted
 // by name as `key=value`, and the app secret. The keys below are the public
@@ -36,12 +42,12 @@ export const REALM = 'ecouser.net';
 export const APP_META = {
   lang: 'EN',
   appCode: 'global_e',
-  appVersion: '3.14.0',
+  appVersion: '3.16.1',
   channel: 'google_play',
   deviceType: '1',
 };
 
-// The phone that confirms the client id, as the app describes it.
+// The phone that confirms the client id, as the app describes it (China only).
 export const VERIFY_DEVICE_MODEL = { model: 'Pixel 7', system: 'Android 14' };
 
 // Key of the RSA public key in the answer of common/getConfig.
@@ -72,16 +78,17 @@ export function sign(params, signOnly, key, secret) {
 }
 
 /**
- * Encrypt the account for the device verification calls: RSA PKCS#1 v1.5
- * with the public key of common/getConfig (base64 DER), result in base64.
- * @param {string} account email of the account
+ * Encrypt the account or the password for the v2 login and the device
+ * verification: RSA PKCS#1 v1.5 with the public key of common/getConfig
+ * (base64 DER), result in base64.
+ * @param {string} text clear text (117 bytes at most with the 1024-bit key)
  * @param {string} publicKey base64 DER (SubjectPublicKeyInfo)
  */
-export function encryptAccount(account, publicKey) {
+export function encrypt(text, publicKey) {
   const key = { key: Buffer.from(publicKey, 'base64'), format: 'der', type: 'spki' };
   return publicEncrypt(
     { ...key, padding: constants.RSA_PKCS1_PADDING },
-    Buffer.from(String(account)),
+    Buffer.from(String(text)),
   ).toString('base64');
 }
 
@@ -96,8 +103,8 @@ export function endpoints(country) {
   const tld = china ? 'cn' : 'com';
   return {
     // Signed calls of the app: user/login, common/getConfig, user/verifyDevice...
-    privateApi: (deviceId, endpoint) =>
-      `https://gl-${lower}-api.ecovacs.${tld}/v1/private/${lower}/${APP_META.lang}/${deviceId}/` +
+    privateApi: (deviceId, endpoint, version = 'v1') =>
+      `https://gl-${lower}-api.ecovacs.${tld}/${version}/private/${lower}/${APP_META.lang}/${deviceId}/` +
       `${APP_META.appCode}/${APP_META.appVersion}/${APP_META.channel}/${APP_META.deviceType}/${endpoint}`,
     authCode: `https://gl-${lower}-openapi.ecovacs.${tld}/v1/global/auth/getAuthCode`,
     portal: china ? 'https://portal.ecouser.net/api' : 'https://portal-ww.ecouser.net/api',

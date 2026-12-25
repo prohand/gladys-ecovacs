@@ -39,8 +39,8 @@ cloud answers code 1013 "Please update to the latest version"):
 
 Gladys keeps the same device id for the account, even after a restart.
 
-The password is never sent in clear text: only its MD5 fingerprint goes to
-Ecovacs, as the app does.
+The password is never sent in clear text: it goes to Ecovacs as an MD5
+fingerprint or encrypted with the key of Ecovacs, as the app does.
 
 ## What you get
 

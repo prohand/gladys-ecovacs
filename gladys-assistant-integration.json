@@ -87,10 +87,10 @@
         "es": "Contraseña"
       },
       "description": {
-        "en": "The password of your Ecovacs Home account. Only its MD5 fingerprint is sent to Ecovacs, as the app does.",
-        "fr": "Le mot de passe de votre compte Ecovacs Home. Seule son empreinte MD5 est envoyée à Ecovacs, comme le fait l'application.",
-        "de": "Das Passwort deines Ecovacs-Home-Kontos. Wie in der App wird nur sein MD5-Fingerabdruck an Ecovacs gesendet.",
-        "es": "La contraseña de su cuenta de Ecovacs Home. Solo se envía a Ecovacs su huella MD5, como hace la aplicación."
+        "en": "The password of your Ecovacs Home account. It is never sent in clear text: only hashed (MD5) or encrypted, as the app does.",
+        "fr": "Le mot de passe de votre compte Ecovacs Home. Il n'est jamais envoyé en clair : seulement haché (MD5) ou chiffré, comme le fait l'application.",
+        "de": "Das Passwort deines Ecovacs-Home-Kontos. Es wird nie im Klartext gesendet: nur gehasht (MD5) oder verschlüsselt, wie in der App.",
+        "es": "La contraseña de su cuenta de Ecovacs Home. Nunca se envía en claro: solo como huella (MD5) o cifrada, como hace la aplicación."
       },
       "required": true
     },

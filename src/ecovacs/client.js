@@ -20,7 +20,7 @@ import {
   PUBLIC_KEY_CONFIG,
   REALM,
   VERIFY_DEVICE_MODEL,
-  encryptAccount,
+  encrypt,
   endpoints,
   md5,
   sign,
@@ -73,7 +73,8 @@ export class EcovacsClient {
   /**
    * @param {object} options
    * @param {string} options.email Ecovacs account
-   * @param {string} options.password Ecovacs password (clear text, hashed here)
+   * @param {string} options.password Ecovacs password (clear text; it only
+   *   leaves hashed or encrypted)
    * @param {string} options.country ISO alpha-2 code of the account country
    * @param {typeof fetch} [options.fetch]
    * @param {() => number} [options.now]
@@ -81,9 +82,9 @@ export class EcovacsClient {
    */
   constructor({ email, password, country, fetch = globalThis.fetch, now = Date.now, timeoutMs }) {
     this.email = String(email ?? '').trim();
-    this.passwordHash = md5(String(password ?? ''));
-    this.hasPassword = Boolean(password);
+    this.password = String(password ?? '');
     this.country = String(country ?? 'FR').toUpperCase();
+    this.china = this.country === 'CN';
     this.fetch = fetch;
     this.now = now;
     this.timeoutMs = timeoutMs ?? 15_000;
@@ -95,10 +96,13 @@ export class EcovacsClient {
     this.session = null;
     this.pendingLogin = null;
     this.loginFailure = null;
+    this.publicKey = null;
+    // The emailed code only works with the ticket and id it was asked with.
+    this.verification = null;
   }
 
   get configured() {
-    return this.email.length > 0 && this.hasPassword;
+    return this.email.length > 0 && this.password.length > 0;
   }
 
   get account() {
@@ -133,28 +137,80 @@ export class EcovacsClient {
 
   async login() {
     try {
-      const login = await this.privateGet('user/login', {
-        account: this.email,
-        password: this.passwordHash,
-      });
-      return await this.openSession(login);
+      return await this.openSession(await this.passwordLogin());
     } catch (err) {
       this.loginFailure = { error: err, at: this.now() };
       throw err;
     }
   }
 
+  // The v1 login still serves the client ids confirmed before the v2 one
+  // existed: it goes first, so those users are not asked for a new code.
+  async passwordLogin() {
+    try {
+      return await this.privateGet('user/login', {
+        account: this.email,
+        password: md5(this.password),
+      });
+    } catch (err) {
+      if (err.kind !== 'verification' || this.china) {
+        throw err;
+      }
+    }
+    const login = await this.login2();
+    if (login.riskTicket) {
+      throw new EcovacsError(`Ecovacs asks to verify this device (${login.loginRiskScene})`, {
+        kind: 'verification',
+        code: DEVICE_VERIFICATION_CODE,
+      });
+    }
+    return login;
+  }
+
+  /** The login of the current app: uid + accessToken, or a `riskTicket`. */
+  async login2() {
+    const login = await this.privateGet(
+      'user/login2',
+      {
+        encryptAccount: await this.encrypted(this.email),
+        encryptPwd: await this.encrypted(this.password),
+      },
+      'v2',
+    );
+    if (
+      login.loginResult === 'SUCCESS' ||
+      (login.loginResult === 'HIGH_RISK' && login.riskTicket)
+    ) {
+      return login;
+    }
+    throw new EcovacsError(`Ecovacs login refused: ${login.loginResult ?? 'no result'}`);
+  }
+
   /**
    * Device verification, step 1: Ecovacs mails a one-time code to the
    * account. Asked by the user (Configuration action), never automatically.
+   * @returns {Promise<boolean>} false when no code is needed: the device is
+   *   already trusted and the session is open
    */
   async requestVerificationCode() {
-    await this.privateGet('user/sendEmailVerifyCode', {
-      encryptEmail: await this.encryptedAccount(),
-      verifyType: 'EMAIL_VERIFY_DEVICE',
+    let riskTicket;
+    if (!this.china) {
+      // A new ticket each time: the one of the last login may be hours old.
+      const login = await this.login2();
+      if (!login.riskTicket) {
+        await this.openSession(login);
+        return false;
+      }
+      riskTicket = login.riskTicket;
+    }
+    const answer = await this.privateGet('user/sendEmailVerifyCode', {
+      encryptEmail: await this.encrypted(this.email),
+      verifyType: this.china ? 'EMAIL_VERIFY_DEVICE' : 'EMAIL_LOGIN_RISK_CHECK',
       supportChar: 'N',
       isForce: 'N',
     });
+    this.verification = { riskTicket, verifyId: answer.verifyId };
+    return true;
   }
 
   /**
@@ -164,27 +220,52 @@ export class EcovacsClient {
    * @param {string} code as received by email
    */
   async verifyDevice(code) {
-    const login = await this.privateGet('user/verifyDevice', {
-      encryptAccount: await this.encryptedAccount(),
-      backUpEmail: '',
-      verifyCode: String(code ?? '').trim(),
-      ...VERIFY_DEVICE_MODEL,
-    });
-    return this.openSession(login);
+    const verifyCode = String(code ?? '').trim();
+    if (this.china) {
+      const login = await this.privateGet('user/verifyDevice', {
+        encryptAccount: await this.encrypted(this.email),
+        backUpEmail: '',
+        verifyCode,
+        ...VERIFY_DEVICE_MODEL,
+      });
+      return this.openSession(login);
+    }
+    if (!this.verification) {
+      // Restarted or reconfigured since the email: its ticket is gone.
+      throw new EcovacsError('No verification in progress, ask for a new code', { kind: 'code' });
+    }
+    const login = await this.privateGet(
+      'user/loginByRiskVerify',
+      {
+        riskTicket: this.verification.riskTicket,
+        encryptEmail: await this.encrypted(this.email),
+        verifyId: this.verification.verifyId,
+        verifyCode,
+      },
+      'v2',
+    );
+    const session = await this.openSession(login);
+    this.verification = null;
+    return session;
   }
 
-  async encryptedAccount() {
-    const config = await this.privateGet('common/getConfig', { keys: PUBLIC_KEY_CONFIG });
-    const entry = Array.isArray(config) ? config.find((e) => e?.key === PUBLIC_KEY_CONFIG) : null;
+  async encrypted(text) {
+    if (!this.publicKey) {
+      const config = await this.privateGet('common/getConfig', { keys: PUBLIC_KEY_CONFIG });
+      this.publicKey = Array.isArray(config)
+        ? config.find((entry) => entry?.key === PUBLIC_KEY_CONFIG)?.value
+        : null;
+    }
     try {
-      return encryptAccount(this.email, JSON.parse(entry.value).publicKey);
+      return encrypt(text, JSON.parse(this.publicKey).publicKey);
     } catch {
+      this.publicKey = null;
       throw new EcovacsError('Ecovacs sent no usable public key', { kind: 'api' });
     }
   }
 
   // Steps 2 and 3 of the login chain, from the uid + accessToken of
-  // user/login (or user/verifyDevice).
+  // whichever login (or verification) call answered.
   async openSession(login) {
     if (!login?.uid || !login?.accessToken) {
       throw new EcovacsError('Ecovacs login answer without a token', { kind: 'api' });
@@ -203,7 +284,6 @@ export class EcovacsClient {
       AUTH_CLIENT_SECRET,
     );
 
-    const china = this.country === 'CN';
     const portal = await this.post(`${this.urls.portal}/users/user.do`, {
       todo: 'loginByItToken',
       edition: 'ECOGLOBLE',
@@ -211,9 +291,9 @@ export class EcovacsClient {
       token: auth.authCode,
       realm: REALM,
       resource: this.resource,
-      org: china ? 'ECOCN' : 'ECOWW',
+      org: this.china ? 'ECOCN' : 'ECOWW',
       last: '',
-      country: china ? 'Chinese' : this.country,
+      country: this.china ? 'Chinese' : this.country,
     });
     if (portal.result !== 'ok' || !portal.token) {
       throw new EcovacsError(`Ecovacs portal refused the login: ${portal.error ?? 'no token'}`, {
@@ -330,9 +410,9 @@ export class EcovacsClient {
 
   // A signed call of the app API: the app meta is part of the URL and of the
   // signature, every call carries a request id and a timestamp.
-  async privateGet(endpoint, params) {
+  async privateGet(endpoint, params, version) {
     return this.signedGet(
-      this.urls.privateApi(this.deviceId, endpoint),
+      this.urls.privateApi(this.deviceId, endpoint, version),
       {
         ...params,
         requestId: md5(String(this.now())),

@@ -10,6 +10,12 @@ the version's GitHub Release.
 
 ## [Unreleased]
 
+### Fixed
+
+- "Send the verification code" refused with code 0003 ("Parameter error"): Ecovacs closed
+  the first version of its device verification; the integration now follows the current one.
+  The previous login is still tried first, for the accounts already confirmed.
+
 ## [1.6.4] - 2026-12-22
 
 - Maintenance release, no functional change.
