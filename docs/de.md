@@ -42,8 +42,8 @@ version“):
 
 Gladys behält für das Konto dieselbe Gerätekennung, auch nach einem Neustart.
 
-Das Passwort wird nie im Klartext gesendet: Wie in der App geht nur sein
-MD5-Fingerabdruck an Ecovacs.
+Das Passwort wird nie im Klartext gesendet: Wie in der App geht es als
+MD5-Fingerabdruck oder mit dem Schlüssel von Ecovacs verschlüsselt an Ecovacs.
 
 ## Was du erhältst
 

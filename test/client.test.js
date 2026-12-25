@@ -38,7 +38,7 @@ test('endpoints: worldwide portal, China on its own cloud', () => {
   assert.equal(fr.portal, 'https://portal-ww.ecouser.net/api');
   assert.match(
     fr.privateApi('abc', 'user/login'),
-    /^https:\/\/gl-fr-api\.ecovacs\.com\/v1\/private\/fr\/EN\/abc\/global_e\/3\.14\.0\/.*\/user\/login$/,
+    /^https:\/\/gl-fr-api\.ecovacs\.com\/v1\/private\/fr\/EN\/abc\/global_e\/3\.16\.1\/.*\/user\/login$/,
   );
   assert.equal(fr.authCode, 'https://gl-fr-openapi.ecovacs.com/v1/global/auth/getAuthCode');
   const cn = endpoints('cn');
@@ -63,7 +63,7 @@ test('login: three signed steps, password sent as md5 only', async () => {
     {
       lang: 'EN',
       appCode: 'global_e',
-      appVersion: '3.14.0',
+      appVersion: '3.16.1',
       channel: 'google_play',
       deviceType: '1',
       country: 'fr',
@@ -111,9 +111,11 @@ test('unconfirmed client: verification error, never retried on its own', async (
   fake.state.verified = false;
   const { client, advance } = makeClient(fake);
   await assert.rejects(client.ensureSession(), { kind: 'verification', code: '1013' });
+  const attempts = fake.requests.length;
   advance(3_600_000);
   await assert.rejects(client.ensureSession(), { kind: 'verification' });
-  assert.equal(fake.requests.length, 1, 'one login attempt only');
+  assert.equal(fake.requests.length, attempts, 'no other login attempt');
+  assert.equal(fake.state.codesSent, 0, 'no email without the user asking');
 });
 
 test('device verification: emailed code, then the session opens at once', async () => {
@@ -122,11 +124,14 @@ test('device verification: emailed code, then the session opens at once', async 
   const { client } = makeClient(fake);
   await assert.rejects(client.ensureSession(), { kind: 'verification' });
 
-  await client.requestVerificationCode();
+  assert.equal(await client.requestVerificationCode(), true);
   assert.equal(fake.state.codesSent, 1);
   const sent = fake.requests.find((r) => r.url.pathname.endsWith('/user/sendEmailVerifyCode'));
   assert.ok(!sent.url.href.includes('example.com'), 'the account leaves encrypted only');
-  assert.equal(sent.url.searchParams.get('verifyType'), 'EMAIL_VERIFY_DEVICE');
+  assert.equal(sent.url.searchParams.get('verifyType'), 'EMAIL_LOGIN_RISK_CHECK');
+  for (const { url } of fake.requests.filter((r) => r.url.pathname.endsWith('/user/login2'))) {
+    assert.ok(!/secret|example\.com/.test(url.href), 'account and password leave encrypted only');
+  }
 
   await assert.rejects(client.verifyDevice('000000'), { kind: 'code', code: '1012' });
   const session = await client.verifyDevice(' 123456 ');
@@ -140,6 +145,54 @@ test('device verification: emailed code, then the session opens at once', async 
     logins,
     'no new login right after the verification',
   );
+});
+
+test('v1 login refused, device already trusted: login2 opens the session', async () => {
+  const fake = createFakeEcovacs();
+  fake.state.legacyLoginRefused = true;
+  const { client } = makeClient(fake);
+  assert.deepEqual(await client.ensureSession(), { userId: 'uid42', token: 'iot-token-1' });
+});
+
+test('code asked for a trusted device: no email, the session is open', async () => {
+  const fake = createFakeEcovacs();
+  const { client } = makeClient(fake);
+  assert.equal(await client.requestVerificationCode(), false);
+  assert.equal(fake.state.codesSent, 0);
+  assert.ok(client.session);
+});
+
+test('code entered with no verification in progress: ask for a new one', async () => {
+  const fake = createFakeEcovacs();
+  fake.state.verified = false;
+  const { client } = makeClient(fake);
+  await assert.rejects(client.verifyDevice('123456'), { kind: 'code' });
+  assert.equal(fake.requests.length, 0);
+});
+
+test('login2 refused for another reason: api error with the result', async () => {
+  const fake = createFakeEcovacs();
+  const { client } = makeClient(fake, {
+    fetch: async (url, init) =>
+      String(url).includes('/user/login2')
+        ? {
+            ok: true,
+            status: 200,
+            json: async () => ({ code: '0000', data: { loginResult: 'LOCKED' } }),
+          }
+        : fake.fetch(url, init),
+  });
+  await assert.rejects(client.requestVerificationCode(), { kind: 'api', message: /LOCKED/ });
+});
+
+test('China keeps the first version of the device verification', async () => {
+  const fake = createFakeEcovacs();
+  fake.state.verified = false;
+  const { client } = makeClient(fake, { country: 'CN' });
+  await assert.rejects(client.ensureSession(), { kind: 'verification' });
+  assert.equal(await client.requestVerificationCode(), true);
+  assert.ok(await client.verifyDevice('123456'));
+  assert.ok(!fake.requests.some((r) => r.url.pathname.includes('/v2/')));
 });
 
 test('cloud unreachable: network error, login retried after a pause', async () => {

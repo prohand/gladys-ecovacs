@@ -42,8 +42,8 @@ version ») :
 Gladys garde le même identifiant d'appareil pour le compte, même après un
 redémarrage.
 
-Le mot de passe n'est jamais envoyé en clair : seule son empreinte MD5 part
-vers Ecovacs, comme le fait l'application.
+Le mot de passe n'est jamais envoyé en clair : il part vers Ecovacs sous forme
+d'empreinte MD5 ou chiffré avec la clé d'Ecovacs, comme le fait l'application.
 
 ## Ce que vous obtenez
 

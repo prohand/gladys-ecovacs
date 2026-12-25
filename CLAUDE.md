@@ -53,7 +53,12 @@ src/capabilities/widget.js   dashboard widget: content from the last poll, butto
   `error`, consumable keys), suction option values, config keys, action, trigger and scene
   action keys are stored by users: never rename them.
 - **Login chain**: signed `user/login` → signed `getAuthCode` → `loginByItToken`. The client
-  id is derived from the account (stable across restarts). The password leaves as MD5 only.
+  id is derived from the account (stable across restarts). The password leaves as MD5 or RSA
+  encrypted, never in clear.
+- **Device verification** (1013 on `user/login`): v2 `user/login2` answers a session or a
+  `riskTicket`; `sendEmailVerifyCode` (`EMAIL_LOGIN_RISK_CHECK`) gives a `verifyId`;
+  v2 `user/loginByRiskVerify` takes ticket + id + code. Ticket and id live in memory only. The
+  older `EMAIL_VERIFY_DEVICE` / `verifyDevice` pair is refused with 0003, kept for China only.
 - **Never retry bad credentials** (`kind: 'credentials'`): it could lock the account. Other
   login failures wait 60 s; concurrent callers share one login; a refused token is renewed
   once (`withSession`).

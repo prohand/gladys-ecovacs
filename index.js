@@ -120,11 +120,20 @@ gladys.onAction('send_verification_code', async () => {
   if (!isConfigured(config)) {
     throw actionError(NOT_CONFIGURED);
   }
+  let sent;
   try {
-    await fleet.client.requestVerificationCode();
+    sent = await fleet.client.requestVerificationCode();
   } catch (err) {
     logger.error(`Ecovacs verification code not sent for ${fleet.client.account}: ${err.message}`);
     throw actionError(failureMessage(err));
+  }
+  if (!sent) {
+    // Already trusted by Ecovacs: the session is open, no code will come.
+    const { connected, message } = await connectCloud();
+    if (!connected) {
+      throw actionError(message);
+    }
+    return message;
   }
   logger.info(`Ecovacs verification code sent to ${fleet.client.account}`);
   return CODE_SENT;
